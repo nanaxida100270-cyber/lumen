@@ -1,121 +1,47 @@
 package com.nanaxida.lumen;
 
-import android.os.Build;
+import android.content.SharedPreferences;
+import org.json.JSONObject;
 
-public class Config {
-    static final String GROUP = "config";
-    static final String KEY = "json";
+public final class Config {
+    public static final String GROUP = "config";
+    public static final String KEY = "json";
 
-    public boolean enabled;
-    public String target;
-    public String hardware;
-    public String socModel;
-    public String socManufacturer;
-    public String board;
-    public boolean spoofBuild;
-    public boolean spoofProps;
-    public boolean spoofMap;
-    public boolean boostRefresh;
-    public boolean boostMemory;
-    public float refreshRate;
-    public int totalMemGb;
-    public boolean lockSurface;
-    public int resolutionMode;
-    public boolean syncDisplayMetrics;
-    public boolean scaleTouchCoords;
+    public boolean enabled = true;
+    public String hardware = "SM8750";
+    public String socModel = "SM8750";
+    public String socManufacturer = "Qualcomm";
+    public String board = "sun";
+    public boolean spoofBuild = true;
+    public boolean spoofProps = true;
+    public boolean spoofMap = true;
+    public boolean boostRefresh = true;
+    public float refreshRate = 120f;
+    public boolean boostMemory = true;
+    public long totalMemGb = 16;
 
-    public static Config from(String json) {
+    public static Config parse(String json) {
+        Config c = new Config();
+        if (json == null || json.isEmpty()) return c;
         try {
-            if (json == null) return new Config();
-            Config c = new Config();
-            org.json.JSONObject o = new org.json.JSONObject(json);
+            JSONObject o = new JSONObject(json);
             c.enabled = o.optBoolean("enabled", true);
-            c.target = o.optString("target", "SM8750");
-            c.hardware = o.optString("hardware", "qcom");
-            c.socModel = o.optString("socModel", "SM8750");
-            c.socManufacturer = o.optString("socManufacturer", "Qualcomm");
-            c.board = o.optString("board", "qcom");
+            c.hardware = o.optString("hardware", c.hardware);
+            c.socModel = o.optString("socModel", c.socModel);
+            c.socManufacturer = o.optString("socManufacturer", c.socManufacturer);
+            c.board = o.optString("board", c.board);
             c.spoofBuild = o.optBoolean("spoofBuild", true);
             c.spoofProps = o.optBoolean("spoofProps", true);
             c.spoofMap = o.optBoolean("spoofMap", true);
             c.boostRefresh = o.optBoolean("boostRefresh", true);
-            c.boostMemory = o.optBoolean("boostMemory", false);
-            c.refreshRate = (float) o.optDouble("refreshRate", 120.0);
-            c.totalMemGb = o.optInt("totalMemGb", 16);
-            c.lockSurface = o.optBoolean("lockSurface", false);
-            c.resolutionMode = o.optInt("resolutionMode", 0);
-            c.syncDisplayMetrics = o.optBoolean("syncDisplayMetrics", false);
-            c.scaleTouchCoords = o.optBoolean("scaleTouchCoords", false);
-            return c;
-        } catch (Throwable t) {
-            return new Config();
-        }
+            c.refreshRate = (float) o.optDouble("refreshRate", 120);
+            c.boostMemory = o.optBoolean("boostMemory", true);
+            c.totalMemGb = o.optLong("totalMemGb", 16);
+        } catch (Throwable ignored) {}
+        return c;
     }
 
-    public String toJson() {
-        org.json.JSONObject o = new org.json.JSONObject();
-        try {
-            o.put("enabled", enabled);
-            o.put("target", target);
-            o.put("hardware", hardware);
-            o.put("socModel", socModel);
-            o.put("socManufacturer", socManufacturer);
-            o.put("board", board);
-            o.put("spoofBuild", spoofBuild);
-            o.put("spoofProps", spoofProps);
-            o.put("spoofMap", spoofMap);
-            o.put("boostRefresh", boostRefresh);
-            o.put("boostMemory", boostMemory);
-            o.put("refreshRate", refreshRate);
-            o.put("totalMemGb", totalMemGb);
-            o.put("lockSurface", lockSurface);
-            o.put("resolutionMode", resolutionMode);
-            o.put("syncDisplayMetrics", syncDisplayMetrics);
-            o.put("scaleTouchCoords", scaleTouchCoords);
-            return o.toString();
-        } catch (Throwable t) {
-            return "";
-        }
-    }
-
-    public Config() {
-        enabled = true;
-        target = "SM8750";
-        hardware = "qcom";
-        socModel = "SM8750";
-        socManufacturer = "Qualcomm";
-        board = "qcom";
-        spoofBuild = true;
-        spoofProps = true;
-        spoofMap = true;
-        boostRefresh = true;
-        boostMemory = false;
-        refreshRate = 120f;
-        totalMemGb = 16;
-        lockSurface = false;
-        resolutionMode = 0;
-        syncDisplayMetrics = false;
-        scaleTouchCoords = false;
-    }
-
-    public void copyFrom(Config src) {
-        if (src == null) return;
-        enabled = src.enabled;
-        target = src.target;
-        hardware = src.hardware;
-        socModel = src.socModel;
-        socManufacturer = src.socManufacturer;
-        board = src.board;
-        spoofBuild = src.spoofBuild;
-        spoofProps = src.spoofProps;
-        spoofMap = src.spoofMap;
-        boostRefresh = src.boostRefresh;
-        boostMemory = src.boostMemory;
-        refreshRate = src.refreshRate;
-        totalMemGb = src.totalMemGb;
-        lockSurface = src.lockSurface;
-        resolutionMode = src.resolutionMode;
-        syncDisplayMetrics = src.syncDisplayMetrics;
-        scaleTouchCoords = src.scaleTouchCoords;
+    public static Config from(SharedPreferences p) {
+        return p == null ? new Config() : parse(p.getString(KEY, null));
     }
 }
