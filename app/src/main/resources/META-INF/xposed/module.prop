@@ -1,0 +1,4 @@
+# Lumen 模块属性
+minApiVersion=100
+targetApiVersion=101
+staticScope=true
