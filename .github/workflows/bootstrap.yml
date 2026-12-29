@@ -1,0 +1,1045 @@
+name: bootstrap
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  seed-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Seed project files
+        run: |
+          set -e
+          mkdir -p .github/workflows app/libs app/src/main/assets app/src/main/res/values \
+            app/src/main/resources/META-INF/xposed app/src/main/java/com/nanaxida/lumen
+          curl -fsSL -o app/libs/libxposed-api-101.jar \
+            "https://raw.githubusercontent.com/miaoxiaocheng/FortniteMobileTloos/ab6c679a1791e26dc9ef5a759e643b797febce13/FortniteTloos/app/libs/libxposed-api-101.jar"
+
+          cat > .gitignore <<'EOF'
+          .gradle
+          build/
+          app/build/
+          local.properties
+          *.iml
+          .idea/
+          EOF
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = 'Lumen'
+          include ':app'
+          EOF
+
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.7.3' apply false
+          }
+          EOF
+
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2g
+          android.useAndroidX=false
+          android.nonTransitiveRClass=true
+          EOF
+
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' }
+
+          android {
+              namespace 'com.nanaxida.lumen'
+              compileSdk 34
+
+              defaultConfig {
+                  applicationId 'com.nanaxida.lumen'
+                  minSdk 31
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0.0'
+              }
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                      shrinkResources false
+                      signingConfig signingConfigs.debug
+                  }
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+              lint { checkReleaseBuilds false; abortOnError false }
+          }
+
+          dependencies {
+              compileOnly files('libs/libxposed-api-101.jar')
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:label="@string/app_name"
+                  android:description="@string/xposed_description"
+                  android:supportsRtl="true">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:configChanges="orientation|screenSize|uiMode"
+                      android:theme="@android:style/Theme.Material.Light.NoActionBar">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/res/values/strings.xml <<'EOF'
+          <resources>
+              <string name="app_name">Lumen</string>
+              <string name="xposed_description">Lumen · 柔光画质助手（Fortnite Mobile）</string>
+          </resources>
+          EOF
+
+          cat > app/src/main/resources/META-INF/xposed/module.prop <<'EOF'
+          # Lumen 模块属性
+          minApiVersion=100
+          targetApiVersion=101
+          staticScope=true
+          EOF
+
+          cat > app/src/main/resources/META-INF/xposed/java_init.list <<'EOF'
+          com.nanaxida.lumen.MainModule
+          EOF
+
+          cat > app/src/main/resources/META-INF/xposed/scope.list <<'EOF'
+          com.epicgames.fortnite
+          EOF
+
+          cat > app/src/main/java/com/nanaxida/lumen/Config.java <<'EOF'
+          package com.nanaxida.lumen;
+
+          import android.content.SharedPreferences;
+          import org.json.JSONObject;
+
+          public final class Config {
+              public static final String GROUP = "config";
+              public static final String KEY = "json";
+
+              public boolean enabled = true;
+              public String hardware = "SM8750";
+              public String socModel = "SM8750";
+              public String socManufacturer = "Qualcomm";
+              public String board = "sun";
+              public boolean spoofBuild = true;
+              public boolean spoofProps = true;
+              public boolean spoofMap = true;
+              public boolean boostRefresh = true;
+              public float refreshRate = 120f;
+              public boolean boostMemory = true;
+              public long totalMemGb = 16;
+
+              public static Config parse(String json) {
+                  Config c = new Config();
+                  if (json == null || json.isEmpty()) return c;
+                  try {
+                      JSONObject o = new JSONObject(json);
+                      c.enabled = o.optBoolean("enabled", true);
+                      c.hardware = o.optString("hardware", c.hardware);
+                      c.socModel = o.optString("socModel", c.socModel);
+                      c.socManufacturer = o.optString("socManufacturer", c.socManufacturer);
+                      c.board = o.optString("board", c.board);
+                      c.spoofBuild = o.optBoolean("spoofBuild", true);
+                      c.spoofProps = o.optBoolean("spoofProps", true);
+                      c.spoofMap = o.optBoolean("spoofMap", true);
+                      c.boostRefresh = o.optBoolean("boostRefresh", true);
+                      c.refreshRate = (float) o.optDouble("refreshRate", 120);
+                      c.boostMemory = o.optBoolean("boostMemory", true);
+                      c.totalMemGb = o.optLong("totalMemGb", 16);
+                  } catch (Throwable ignored) {}
+                  return c;
+              }
+
+              public static Config from(SharedPreferences p) {
+                  return p == null ? new Config() : parse(p.getString(KEY, null));
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/com/nanaxida/lumen/MainModule.java <<'EOF'
+          package com.nanaxida.lumen;
+
+          import android.app.ActivityManager;
+          import android.content.SharedPreferences;
+          import android.os.Build;
+
+          import java.lang.reflect.Field;
+          import java.lang.reflect.Method;
+          import java.util.HashMap;
+          import java.util.Map;
+
+          import io.github.libxposed.api.XposedModule;
+          import io.github.libxposed.api.XposedModuleInterface;
+
+          public class MainModule extends XposedModule {
+
+              private static final String PKG = "com.epicgames.fortnite";
+              private Config cfg = new Config();
+
+              @Override
+              public void onPackageLoaded(XposedModuleInterface.PackageLoadedParam param) {
+                  if (!PKG.equals(param.getPackageName())) return;
+                  cfg = loadConfig();
+                  if (!cfg.enabled) return;
+
+                  ClassLoader cl = param.getDefaultClassLoader();
+                  if (cfg.spoofBuild)   try { spoofBuildFields(); } catch (Throwable ignored) {}
+                  if (cfg.spoofProps)   try { hookSystemProperties(); } catch (Throwable ignored) {}
+                  if (cfg.spoofMap)     try { hookHashMapPut(cl); } catch (Throwable ignored) {}
+                  if (cfg.boostRefresh) try { hookRefreshRate(cl); } catch (Throwable ignored) {}
+                  if (cfg.boostMemory)  try { hookMemory(cl); } catch (Throwable ignored) {}
+              }
+
+              private Config loadConfig() {
+                  try {
+                      Method m = XposedModule.class.getMethod("getRemotePreferences", String.class);
+                      SharedPreferences p = (SharedPreferences) m.invoke(this, Config.GROUP);
+                      p.registerOnSharedPreferenceChangeListener((sp, key) -> {
+                          if (Config.KEY.equals(key)) cfg = Config.parse(sp.getString(Config.KEY, null));
+                      });
+                      return Config.from(p);
+                  } catch (Throwable t) {
+                      return new Config();
+                  }
+              }
+
+              private void spoofBuildFields() throws Throwable {
+                  Class<?> uc = Class.forName("sun.misc.Unsafe");
+                  Field uf = uc.getDeclaredField("theUnsafe");
+                  uf.setAccessible(true);
+                  Object unsafe = uf.get(null);
+                  Method offset = uc.getMethod("staticFieldOffset", Field.class);
+                  Method base = uc.getMethod("staticFieldBase", Field.class);
+                  Method put = uc.getMethod("putObject", Object.class, long.class, Object.class);
+
+                  set(unsafe, offset, base, put, "HARDWARE", cfg.hardware);
+                  set(unsafe, offset, base, put, "SOC_MODEL", cfg.socModel);
+                  set(unsafe, offset, base, put, "SOC_MANUFACTURER", cfg.socManufacturer);
+                  set(unsafe, offset, base, put, "BOARD", cfg.board);
+              }
+
+              private static void set(Object unsafe, Method offset, Method base, Method put,
+                                      String name, String value) {
+                  try {
+                      Field f = Build.class.getDeclaredField(name);
+                      f.setAccessible(true);
+                      long o = (long) offset.invoke(unsafe, f);
+                      Object b = base.invoke(unsafe, f);
+                      put.invoke(unsafe, b, o, value);
+                  } catch (Throwable ignored) {}
+              }
+
+              private void hookSystemProperties() throws Throwable {
+                  Class<?> sp = Class.forName("android.os.SystemProperties");
+                  Method get = sp.getDeclaredMethod("get", String.class, String.class);
+                  final Map<String, String> map = new HashMap<>();
+                  map.put("ro.soc.model", cfg.socModel);
+                  map.put("ro.soc.manufacturer", cfg.socManufacturer);
+                  map.put("ro.board.platform", cfg.board);
+                  map.put("ro.hardware", cfg.hardware);
+
+                  hook(get).intercept(chain -> {
+                      Object k = chain.getArg(0);
+                      if (k instanceof String) {
+                          String v = map.get(k);
+                          if (v != null) return v;
+                      }
+                      return chain.proceed();
+                  });
+              }
+
+              private void hookHashMapPut(ClassLoader cl) throws Throwable {
+                  Class<?> hm = cl.loadClass("java.util.HashMap");
+                  Method put = hm.getMethod("put", Object.class, Object.class);
+                  final Map<String, String> spoof = new HashMap<>();
+                  spoof.put("hardware", cfg.hardware);
+                  spoof.put("processor", "Qualcomm Technologies, Inc " + cfg.socModel);
+                  spoof.put("board", cfg.board);
+                  spoof.put("soc_model", cfg.socModel);
+                  spoof.put("soc_manufacturer", cfg.socManufacturer);
+
+                  hook(put).intercept(chain -> {
+                      Object k = chain.getArg(0);
+                      if (k instanceof String) {
+                          String v = spoof.get(k);
+                          if (v != null) return chain.proceed(new Object[]{k, v});
+                      }
+                      return chain.proceed();
+                  });
+              }
+
+              private void hookRefreshRate(ClassLoader cl) throws Throwable {
+                  Class<?> display = cl.loadClass("android.view.Display");
+                  Method m = display.getMethod("getRefreshRate");
+                  hook(m).intercept(chain -> {
+                      float r = (float) chain.proceed();
+                      return Math.max(r, cfg.refreshRate);
+                  });
+              }
+
+              private void hookMemory(ClassLoader cl) throws Throwable {
+                  Class<?> am = cl.loadClass("android.app.ActivityManager");
+                  Method m = am.getMethod("getMemoryInfo", ActivityManager.MemoryInfo.class);
+                  final long bytes = cfg.totalMemGb * 1024L * 1024L * 1024L;
+
+                  hook(m).intercept(chain -> {
+                      Object r = chain.proceed();
+                      ActivityManager.MemoryInfo info = (ActivityManager.MemoryInfo) chain.getArg(0);
+                      if (info != null && info.totalMem < bytes) {
+                          info.totalMem = bytes;
+                          info.availMem = Math.max(info.availMem, bytes / 2);
+                          info.lowMemory = false;
+                      }
+                      return r;
+                  });
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/com/nanaxida/lumen/Prefs.java <<'EOF'
+          package com.nanaxida.lumen;
+
+          import android.content.Context;
+          import android.content.SharedPreferences;
+
+          import java.lang.reflect.Proxy;
+
+          final class Prefs {
+              private static final String GROUP = "config";
+              private static final String LOCAL = "lumen_ui";
+              private static final String KEY = "json";
+              private static volatile Object service;
+              private static Context app;
+
+              private Prefs() {}
+
+              static void init(Context ctx) {
+                  app = ctx.getApplicationContext();
+                  try {
+                      Class<?> helper = Class.forName("io.github.libxposed.service.XposedServiceHelper");
+                      Class<?> cls = Class.forName("io.github.libxposed.service.XposedServiceHelper$OnServiceListener");
+                      Object listener = Proxy.newProxyInstance(cls.getClassLoader(), new Class<?>[]{cls},
+                              (p, m, a) -> {
+                                  if ("onServiceBind".equals(m.getName()) && a != null && a.length > 0) {
+                                      service = a[0];
+                                      sync();
+                                  } else if ("onServiceDied".equals(m.getName())) {
+                                      service = null;
+                                  }
+                                  return null;
+                              });
+                      helper.getMethod("registerListener", cls).invoke(null, listener);
+                  } catch (Throwable ignored) {
+                  }
+              }
+
+              static boolean connected() { return service != null; }
+
+              static String read(Context ctx) {
+                  SharedPreferences r = remote();
+                  if (r != null) {
+                      String v = r.getString(KEY, null);
+                      if (v != null) return v;
+                  }
+                  return local(ctx).getString(KEY, null);
+              }
+
+              static void write(Context ctx, String json) {
+                  local(ctx).edit().putString(KEY, json).apply();
+                  SharedPreferences r = remote();
+                  if (r != null) r.edit().putString(KEY, json).apply();
+              }
+
+              private static void sync() {
+                  try {
+                      if (app == null) return;
+                      String v = local(app).getString(KEY, null);
+                      SharedPreferences r = remote();
+                      if (v != null && r != null) r.edit().putString(KEY, json).apply();
+                  } catch (Throwable ignored) {}
+              }
+
+              private static SharedPreferences local(Context ctx) {
+                  return ctx.getSharedPreferences(LOCAL, Context.MODE_PRIVATE);
+              }
+
+              private static SharedPreferences remote() {
+                  Object s = service;
+                  if (s == null) return null;
+                  try {
+                      return (SharedPreferences) s.getClass()
+                              .getMethod("getRemotePreferences", String.class).invoke(s, GROUP);
+                  } catch (Throwable t) {
+                      return null;
+                  }
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/com/nanaxida/lumen/MainActivity.java <<'EOF'
+          package com.nanaxida.lumen;
+
+          import android.annotation.SuppressLint;
+          import android.app.Activity;
+          import android.graphics.Color;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.view.View;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.widget.Toast;
+
+          import org.json.JSONObject;
+
+          public class MainActivity extends Activity {
+
+              private WebView web;
+              private final Handler ui = new Handler(Looper.getMainLooper());
+
+              @SuppressLint("SetJavaScriptEnabled")
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  Prefs.init(this);
+
+                  getWindow().setStatusBarColor(Color.TRANSPARENT);
+                  getWindow().setNavigationBarColor(Color.TRANSPARENT);
+                  getWindow().getDecorView().setSystemUiVisibility(
+                          View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                                  | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                                  | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                                  | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+
+                  web = new WebView(this);
+                  web.setBackgroundColor(Color.TRANSPARENT);
+                  WebSettings s = web.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  web.addJavascriptInterface(new Bridge(), "Lumen");
+                  setContentView(web);
+                  web.loadUrl("file:///android_asset/index.html");
+              }
+
+              @Override
+              protected void onDestroy() {
+                  if (web != null) web.destroy();
+                  super.onDestroy();
+              }
+
+              final class Bridge {
+                  @JavascriptInterface
+                  public String load() { return Prefs.read(MainActivity.this); }
+
+                  @JavascriptInterface
+                  public void save(String json) { Prefs.write(MainActivity.this, json); }
+
+                  @JavascriptInterface
+                  public String device() {
+                      try {
+                          JSONObject o = new JSONObject();
+                          o.put("model", Build.MODEL);
+                          o.put("brand", Build.BRAND);
+                          o.put("hardware", Build.HARDWARE);
+                          o.put("android", Build.VERSION.RELEASE);
+                          o.put("soc", Build.SOC_MODEL);
+                          o.put("socManufacturer", Build.SOC_MANUFACTURER);
+                          o.put("connected", Prefs.connected());
+                          o.put("gameInstalled", installed("com.epicgames.fortnite"));
+                          return o.toString();
+                      } catch (Throwable t) {
+                          return "{}";
+                      }
+                  }
+
+                  @JavascriptInterface
+                  public void toast(String msg) {
+                      ui.post(() -> Toast.makeText(MainActivity.this, msg, Toast.LENGTH_SHORT).show());
+                  }
+
+                  private boolean installed(String pkg) {
+                      try { getPackageManager().getPackageInfo(pkg, 0); return true; }
+                      catch (Throwable t) { return false; }
+                  }
+              }
+          }
+          EOF
+
+          cat > app/src/main/assets/index.html <<'EOF'
+          <!doctype html>
+          <html lang="zh-CN" data-theme="light">
+          <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+          <title>Lumen</title>
+          <style>
+          *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+          html,body{margin:0}
+          :root{
+            --ink:#0F1420;--ink-2:rgba(15,20,32,.6);--ink-3:rgba(15,20,32,.38);
+            --bg:#EEF3FB;
+            --glass:rgba(255,255,255,.5);--glass-2:rgba(255,255,255,.68);
+            --stroke:rgba(255,255,255,.8);--line:rgba(15,20,32,.07);--track:rgba(15,20,32,.09);
+            --accent:#3F7DFF;--grad:linear-gradient(135deg,#4E93FF 0%,#7C6BFF 58%,#B36BFF 100%);
+            --ok:#0E7A45;--ok-bg:rgba(31,184,102,.14);
+            --shadow:0 28px 60px -30px rgba(56,78,132,.45),0 4px 14px -6px rgba(56,78,132,.12);
+            --inner:inset 0 1px 0 rgba(255,255,255,.9),inset 0 -1px 0 rgba(255,255,255,.25);
+            --spring:cubic-bezier(.22,1.25,.36,1);--blur:34px;
+          }
+          html[data-theme=dark]{
+            --ink:#F2F5FF;--ink-2:rgba(242,245,255,.62);--ink-3:rgba(242,245,255,.4);
+            --bg:#080B12;
+            --glass:rgba(28,33,46,.5);--glass-2:rgba(36,42,58,.66);
+            --stroke:rgba(255,255,255,.14);--line:rgba(255,255,255,.08);--track:rgba(255,255,255,.12);
+            --ok:#6EE7A8;--ok-bg:rgba(31,184,102,.18);
+            --shadow:0 30px 70px -30px rgba(0,0,0,.85),0 4px 14px -6px rgba(0,0,0,.4);
+            --inner:inset 0 1px 0 rgba(255,255,255,.18),inset 0 -1px 0 rgba(255,255,255,.04);
+          }
+          body{
+            min-height:100dvh;color:var(--ink);background:var(--bg);
+            font-family:"MiSans","HarmonyOS Sans SC","PingFang SC","Noto Sans SC",system-ui,sans-serif;
+            -webkit-font-smoothing:antialiased;overflow-x:hidden;
+            transition:background .6s ease,color .4s ease;
+          }
+          svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+          .aurora{position:fixed;inset:0;z-index:-2;
+            background:
+              radial-gradient(90% 60% at 8% -4%,#CFE0FF 0%,transparent 62%),
+              radial-gradient(80% 55% at 106% 8%,#EBD8FF 0%,transparent 60%),
+              radial-gradient(90% 60% at 50% 108%,#FFE4CC 0%,transparent 62%)}
+          html[data-theme=dark] .aurora{background:
+              radial-gradient(90% 60% at 8% -4%,#16306B 0%,transparent 62%),
+              radial-gradient(80% 55% at 106% 8%,#3A1E6E 0%,transparent 60%),
+              radial-gradient(90% 60% at 50% 108%,#5A2C1A 0%,transparent 62%)}
+          .aurora i{position:absolute;border-radius:50%;filter:blur(40px);opacity:.5;animation:drift 18s ease-in-out infinite alternate}
+          .aurora i:nth-child(1){width:46vmax;height:46vmax;left:-12vmax;top:-10vmax;background:radial-gradient(circle,#8FB8FF,transparent 65%)}
+          .aurora i:nth-child(2){width:40vmax;height:40vmax;right:-10vmax;top:18vh;background:radial-gradient(circle,#D3A8FF,transparent 65%);animation-delay:-6s}
+          .aurora i:nth-child(3){width:44vmax;height:44vmax;left:20vw;bottom:-16vmax;background:radial-gradient(circle,#FFC79E,transparent 65%);animation-delay:-11s}
+          @keyframes drift{to{transform:translate3d(5vmax,4vmax,0) scale(1.12)}}
+
+          .glass{position:relative;isolation:isolate;background:var(--glass);border:1px solid var(--stroke);
+            border-radius:34px;box-shadow:var(--shadow),var(--inner);overflow:hidden;
+            -webkit-backdrop-filter:blur(var(--blur)) saturate(180%);backdrop-filter:blur(var(--blur)) saturate(180%);
+            transition:background .5s,border-color .5s}
+          .glass::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+            background:linear-gradient(160deg,rgba(255,255,255,.5),transparent 42%)}
+          html[data-theme=dark] .glass::before{background:linear-gradient(160deg,rgba(255,255,255,.14),transparent 45%)}
+          .glass::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:var(--glow,0);transition:opacity .4s;
+            background:radial-gradient(220px circle at var(--mx,50%) var(--my,0%),rgba(255,255,255,.55),transparent 70%)}
+          .glass > *{position:relative;z-index:1}
+
+          .app{position:relative;max-width:480px;margin:0 auto;
+            padding:calc(18px + env(safe-area-inset-top)) 18px calc(120px + env(safe-area-inset-bottom))}
+          .top{display:flex;align-items:flex-end;justify-content:space-between;padding:4px 6px 18px}
+          .eyebrow{margin:0 0 6px;font-size:10px;font-weight:600;letter-spacing:.16em;color:var(--ink-3)}
+          h1{margin:0;font-size:30px;font-weight:700;letter-spacing:-.02em}
+          .stack{display:grid;gap:14px}
+          .card{padding:18px}
+          .list{padding:6px 0}
+          .cap{margin:0;font-size:11px;font-weight:600;letter-spacing:.08em;color:var(--ink-3);text-transform:uppercase}
+          .foot{margin:2px 8px 0;font-size:12px;line-height:1.65;color:var(--ink-3)}
+          .para{margin:10px 0 0;font-size:13px;line-height:1.75;color:var(--ink-2)}
+
+          .icon-btn{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;flex:none;cursor:pointer;color:var(--ink);
+            border:1px solid var(--stroke);background:var(--glass);box-shadow:var(--shadow),var(--inner);
+            -webkit-backdrop-filter:blur(24px) saturate(170%);backdrop-filter:blur(24px) saturate(170%)}
+          .icon-btn svg{width:20px;height:20px;grid-area:1/1}
+          .icon-btn .moon{display:none}
+          html[data-theme=dark] .icon-btn .sun{display:none}
+          html[data-theme=dark] .icon-btn .moon{display:block}
+
+          .hero-top{display:flex;align-items:center;gap:14px}
+          .hero-ico{width:48px;height:48px;border-radius:16px;display:grid;place-items:center;flex:none;color:#fff;background:var(--grad);
+            box-shadow:0 12px 24px -10px rgba(78,120,255,.8),inset 0 1px 0 rgba(255,255,255,.5)}
+          .hero-ico svg{width:26px;height:26px}
+          .hero-txt{flex:1;min-width:0}
+          .hero-txt .cap{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:3px}
+          .hero-txt h2{margin:0;font-size:20px;font-weight:700;letter-spacing:-.02em;white-space:nowrap}
+          .hero-txt small{font-size:12px;font-weight:600;color:var(--ink-3);font-family:ui-monospace,Menlo,monospace;margin-left:4px}
+          .badge{display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:999px;flex:none;
+            font-size:10px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--ok);background:var(--ok-bg);border:1px solid rgba(31,184,102,.25)}
+          .badge i{width:6px;height:6px;border-radius:50%;background:#1FB866;box-shadow:0 0 0 3px rgba(31,184,102,.2)}
+          .flow{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px;margin-top:16px;padding:12px 14px;
+            border-radius:20px;background:rgba(255,255,255,.38);border:1px solid var(--line)}
+          html[data-theme=dark] .flow{background:rgba(255,255,255,.05)}
+          .flow-cell{display:grid;gap:4px}
+          .flow-cell span{font-size:10px;letter-spacing:.08em;color:var(--ink-3);text-transform:uppercase}
+          .flow-cell b{font-size:15px;font-weight:700;font-family:ui-monospace,Menlo,monospace}
+          .flow-cell.hot b{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+          .flow-arrow svg{width:18px;height:18px;stroke:var(--ink-3)}
+
+          .item{display:flex;align-items:center;gap:14px}
+          .list .item{padding:13px 18px}
+          .list .item + .item::before{content:"";position:absolute;left:18px;right:18px;top:0;height:1px;background:var(--line)}
+          .ico{width:42px;height:42px;border-radius:14px;display:grid;place-items:center;flex:none;color:#fff;background:var(--grad);
+            box-shadow:0 10px 20px -10px rgba(78,120,255,.75),inset 0 1px 0 rgba(255,255,255,.5)}
+          .ico svg{width:22px;height:22px}
+          .ico.blue{background:linear-gradient(135deg,#4E93FF,#5F7DFF)}
+          .ico.violet{background:linear-gradient(135deg,#8A6BFF,#B36BFF)}
+          .ico.orange{background:linear-gradient(135deg,#FFA24E,#FF7A59)}
+          .ico.green{background:linear-gradient(135deg,#3DDC97,#22B573)}
+          .txt{flex:1;min-width:0;display:grid;gap:3px}
+          .txt b{font-size:15px;font-weight:600;letter-spacing:-.01em}
+          .txt span{font-size:12px;line-height:1.5;color:var(--ink-2)}
+
+          .sw{position:relative;flex:none;cursor:pointer}
+          .sw input{position:absolute;opacity:0;width:0;height:0}
+          .sw .track{display:block;width:52px;height:31px;border-radius:999px;background:var(--track);
+            box-shadow:inset 0 1px 3px rgba(15,20,32,.14);transition:background .35s var(--spring),box-shadow .35s}
+          .sw .track::after{content:"";position:absolute;top:3px;left:3px;width:25px;height:25px;border-radius:50%;
+            background:linear-gradient(180deg,#fff,#EEF1F7);box-shadow:0 4px 10px rgba(15,20,32,.22),inset 0 1px 0 #fff;
+            transition:transform .5s var(--spring),width .25s var(--spring)}
+          .sw input:checked + .track{background:var(--grad);box-shadow:inset 0 1px 4px rgba(0,0,0,.15),0 8px 20px -8px rgba(78,120,255,.8)}
+          .sw input:checked + .track::after{transform:translateX(21px)}
+          .sw input:active + .track::after{width:29px}
+
+          .card > .seg{margin-top:16px}
+          .seg{position:relative;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;padding:4px;border-radius:999px;
+            background:var(--track);box-shadow:inset 0 1px 3px rgba(15,20,32,.08)}
+          .seg button{position:relative;z-index:1;border:0;background:none;padding:9px 0;font:inherit;font-size:13px;font-weight:600;
+            color:var(--ink-2);cursor:pointer;transition:color .3s}
+          .seg button.on{color:var(--ink)}
+          .seg-thumb{position:absolute;z-index:0;top:4px;left:4px;width:calc((100% - 8px)/var(--n));height:calc(100% - 8px);border-radius:999px;
+            background:var(--glass-2);box-shadow:0 6px 16px -8px rgba(40,60,110,.5),inset 0 1px 0 rgba(255,255,255,.9),0 0 0 1px var(--stroke);
+            transform:translateX(calc(var(--i,0) * 100%));transition:transform .5s var(--spring)}
+
+          .line{display:flex;align-items:center;justify-content:space-between;gap:12px}
+          .num{font-size:22px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+          .range{-webkit-appearance:none;appearance:none;width:100%;height:30px;margin:12px 0 0;background:none}
+          .range::-webkit-slider-runnable-track{height:10px;border-radius:999px;
+            background:linear-gradient(90deg,var(--accent) var(--p,50%),var(--track) var(--p,50%));
+            box-shadow:inset 0 1px 2px rgba(15,20,32,.1)}
+          .range::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;margin-top:-8px;border:0;border-radius:50%;
+            background:linear-gradient(180deg,#fff,#EEF1F7);box-shadow:0 6px 14px rgba(30,50,100,.3),inset 0 1px 0 #fff}
+          .scale{display:flex;justify-content:space-between;padding:4px 2px 0;font-size:10px;color:var(--ink-3)}
+
+          .val-mini{flex:none;font-size:11px;font-family:ui-monospace,Menlo,monospace;color:var(--ink-3);max-width:52%;text-align:right;word-break:break-all}
+          body.off #settings{opacity:.45;filter:saturate(.4);pointer-events:none;transition:.3s}
+
+          .tab{animation:rise .5s var(--spring)}
+          @keyframes rise{from{opacity:0;transform:translateY(10px)}}
+
+          .dock{position:fixed;z-index:20;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);
+            width:min(430px,calc(100% - 28px));display:grid;grid-template-columns:repeat(3,1fr);padding:6px;border-radius:999px;
+            background:var(--glass-2);border:1px solid var(--stroke);box-shadow:var(--shadow),var(--inner);
+            -webkit-backdrop-filter:blur(30px) saturate(180%);backdrop-filter:blur(30px) saturate(180%)}
+          .dock button{position:relative;z-index:1;display:grid;justify-items:center;gap:2px;padding:8px 0 7px;border:0;background:none;
+            font:inherit;font-size:11px;font-weight:600;color:var(--ink-3);cursor:pointer;transition:color .3s}
+          .dock button svg{width:22px;height:22px;stroke-width:1.7}
+          .dock button.on{color:#fff}
+          .dock-pill{position:absolute;z-index:0;top:6px;left:6px;width:calc((100% - 12px)/3);height:calc(100% - 12px);border-radius:999px;
+            background:var(--grad);box-shadow:0 10px 22px -10px rgba(78,120,255,.9),inset 0 1px 0 rgba(255,255,255,.45);
+            transform:translateX(calc(var(--i,0) * 100%));transition:transform .55s var(--spring)}
+
+          .toast{position:fixed;z-index:30;left:50%;bottom:calc(86px + env(safe-area-inset-bottom));transform:translate(-50%,10px);
+            opacity:0;pointer-events:none;padding:8px 16px;border-radius:999px;font-size:12px;font-weight:600;color:var(--ink);
+            background:var(--glass-2);border:1px solid var(--stroke);backdrop-filter:blur(20px);
+            box-shadow:var(--shadow);transition:.35s var(--spring)}
+          .toast.show{opacity:1;transform:translate(-50%,0)}
+          @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+          </style>
+          </head>
+          <body>
+          <div class="aurora"><i></i><i></i><i></i></div>
+
+          <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+            <symbol id="i-chip" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2.5"/><path d="M4 10h3M4 14h3M17 10h3M17 14h3M10 4v3M14 4v3M10 17v3M14 17v3"/></symbol>
+            <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4.5 16a8.5 8.5 0 1 1 15 0"/><path d="M12 13.5l4-4"/><circle cx="12" cy="14" r="1.2"/></symbol>
+            <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 4l8 4.5-8 4.5-8-4.5L12 4z"/><path d="M4 13l8 4.5 8-4.5"/></symbol>
+            <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3.5l1.8 5.2 5.2 1.8-5.2 1.8L12 17.5l-1.8-5.2L5 10.5l5.2-1.8L12 3.5z"/></symbol>
+            <symbol id="i-contrast" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" stroke="none"/></symbol>
+            <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h13M13 7l5 5-5 5"/></symbol>
+            <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6"/></symbol>
+            <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></symbol>
+            <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><circle cx="12" cy="7.8" r=".8" fill="currentColor" stroke="none"/></symbol>
+            <symbol id="i-mem" viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="10" rx="2.5"/><path d="M8 17v2.5M12 17v2.5M16 17v2.5M8 7V4.5M12 7V4.5M16 7V4.5"/></symbol>
+          </svg>
+
+          <main class="app">
+            <header class="top">
+              <div>
+                <p class="eyebrow">LSPOSED · FORTNITE MOBILE</p>
+                <h1>Lumen</h1>
+              </div>
+              <button class="icon-btn" id="themeBtn" aria-label="切换明暗">
+                <svg class="sun"><use href="#i-sun"/></svg>
+                <svg class="moon"><use href="#i-moon"/></svg>
+              </button>
+            </header>
+
+            <section class="tab" data-tab="gfx">
+              <div class="stack">
+                <div class="glass card">
+                  <div class="hero-top">
+                    <div class="hero-ico"><svg><use href="#i-chip"/></svg></div>
+                    <div class="hero-txt">
+                      <p class="cap">设备伪装 <span class="badge" id="conn"><i></i>本地模式</span></p>
+                      <h2 id="tName">骁龙 8 Elite <small>SM8750</small></h2>
+                    </div>
+                  </div>
+                  <div class="flow">
+                    <div class="flow-cell"><span>本机</span><b id="dSoc">—</b></div>
+                    <div class="flow-arrow"><svg><use href="#i-arrow"/></svg></div>
+                    <div class="flow-cell hot"><span>上报</span><b id="tSoc">SM8750</b></div>
+                  </div>
+                </div>
+
+                <div class="glass card">
+                  <div class="line"><div class="txt"><b>伪装目标</b><span>决定 hardware / SOC 上报值</span></div></div>
+                  <div class="seg" data-seg="target" style="--n:3;--i:0">
+                    <span class="seg-thumb"></span>
+                    <button data-v="SM8750">8 Elite</button>
+                    <button data-v="SM8650">8 Gen 3</button>
+                    <button data-v="MT6991">天玑 9400</button>
+                  </div>
+                </div>
+
+                <div id="settings" class="stack">
+                  <div class="glass card list">
+                    <div class="item">
+                      <div class="ico blue"><svg><use href="#i-chip"/></svg></div>
+                      <div class="txt"><b>启用伪装</b><span>关闭后模块不做任何修改</span></div>
+                      <label class="sw"><input type="checkbox" data-k="enabled"><span class="track"></span></label>
+                    </div>
+                    <div class="item">
+                      <div class="ico violet"><svg><use href="#i-layers"/></svg></div>
+                      <div class="txt"><b>修改 Build 字段</b><span>HARDWARE / SOC_MODEL / BOARD</span></div>
+                      <label class="sw"><input type="checkbox" data-k="spoofBuild"><span class="track"></span></label>
+                    </div>
+                    <div class="item">
+                      <div class="ico orange"><svg><use href="#i-spark"/></svg></div>
+                      <div class="txt"><b>修改系统属性</b><span>ro.soc.model / ro.board.platform</span></div>
+                      <label class="sw"><input type="checkbox" data-k="spoofProps"><span class="track"></span></label>
+                    </div>
+                    <div class="item">
+                      <div class="ico green"><svg><use href="#i-contrast"/></svg></div>
+                      <div class="txt"><b>修改设备信息表</b><span>HashMap 里的 hardware / processor</span></div>
+                      <label class="sw"><input type="checkbox" data-k="spoofMap"><span class="track"></span></label>
+                    </div>
+                  </div>
+                </div>
+
+                <p class="foot">仅修改游戏读取到的设备信息，不改动游戏安装包。修改后请重启 Fortnite 进程生效。</p>
+              </div>
+            </section>
+
+            <section class="tab" data-tab="perf" hidden>
+              <div class="stack">
+                <div class="glass card list">
+                  <div class="item">
+                    <div class="ico blue"><svg><use href="#i-gauge"/></svg></div>
+                    <div class="txt"><b>高刷回报 120Hz</b><span>Display.getRefreshRate 返回不低于 120</span></div>
+                    <label class="sw"><input type="checkbox" data-k="boostRefresh"><span class="track"></span></label>
+                  </div>
+                  <div class="item">
+                    <div class="ico violet"><svg><use href="#i-mem"/></svg></div>
+                    <div class="txt"><b>内存上报 16GB</b><span>MemoryInfo.totalMem 放大到 16GB</span></div>
+                    <label class="sw"><input type="checkbox" data-k="boostMemory"><span class="track"></span></label>
+                  </div>
+                </div>
+
+                <div class="glass card">
+                  <div class="line"><div class="txt"><b>渲染比例偏好</b><span>当前版本仅记录，不注入游戏</span></div><output class="num" id="rsOut">100%</output></div>
+                  <input class="range" type="range" data-k="renderScale" min="80" max="120" step="5" data-out="#rsOut" data-unit="%">
+                  <div class="scale"><span>80%</span><span>100%</span><span>120%</span></div>
+                </div>
+
+                <div class="glass card list">
+                  <div class="item"><div class="txt"><b>机型</b></div><span class="val-mini" id="dModel">—</span></div>
+                  <div class="item"><div class="txt"><b>Android</b></div><span class="val-mini" id="dAndroid">—</span></div>
+                  <div class="item"><div class="txt"><b>Build.HARDWARE</b></div><span class="val-mini" id="dHw">—</span></div>
+                  <div class="item"><div class="txt"><b>Build.SOC_MODEL</b></div><span class="val-mini" id="dSoc2">—</span></div>
+                  <div class="item"><div class="txt"><b>Fortnite</b></div><span class="val-mini" id="dGame">—</span></div>
+                </div>
+              </div>
+            </section>
+
+            <section class="tab" data-tab="about" hidden>
+              <div class="stack">
+                <div class="glass card list">
+                  <div class="item">
+                    <div class="ico blue"><svg><use href="#i-info"/></svg></div>
+                    <div class="txt"><b>版本</b><span>v1.0.0 · libxposed</span></div>
+                  </div>
+                  <div class="item">
+                    <div class="ico violet"><svg><use href="#i-layers"/></svg></div>
+                    <div class="txt"><b>作者</b><span>nanaxida100270-cyber</span></div>
+                  </div>
+                  <div class="item">
+                    <div class="ico green"><svg><use href="#i-chip"/></svg></div>
+                    <div class="txt"><b>仓库</b><span>github.com/nanaxida100270-cyber/Lumen</span></div>
+                  </div>
+                </div>
+                <div class="glass card">
+                  <p class="cap">免责声明</p>
+                  <p class="para">本项目仅用于技术研究与学习，只修改游戏读取到的设备信息，不包含任何作弊功能。使用产生的一切风险由用户自行承担，请遵守游戏用户协议。</p>
+                </div>
+                <p class="foot">Lumen 柔光画质助手 · 柔光玻璃设计</p>
+              </div>
+            </section>
+          </main>
+
+          <div class="toast" id="toast"></div>
+
+          <nav class="dock" aria-label="主导航">
+            <span class="dock-pill"></span>
+            <button class="on" data-go="gfx"><svg><use href="#i-gauge"/></svg>画质</button>
+            <button data-go="perf"><svg><use href="#i-spark"/></svg>性能</button>
+            <button data-go="about"><svg><use href="#i-info"/></svg>关于</button>
+          </nav>
+
+          <script>
+          const bridge = window.Lumen || null;
+          const TARGETS = {
+            SM8750: { name:'骁龙 8 Elite', hardware:'SM8750', socModel:'SM8750', socManufacturer:'Qualcomm', board:'sun' },
+            SM8650: { name:'骁龙 8 Gen 3', hardware:'SM8650', socModel:'SM8650', socManufacturer:'Qualcomm', board:'kalama' },
+            MT6991: { name:'天玑 9400', hardware:'MT6991', socModel:'MT6991', socManufacturer:'MediaTek', board:'mt6991' }
+          };
+          const DEF = { enabled:true, target:'SM8750', spoofBuild:true, spoofProps:true, spoofMap:true,
+            boostRefresh:true, boostMemory:true, renderScale:100 };
+          let s = Object.assign({}, DEF, TARGETS.SM8750);
+          let dev = { model:'—', android:'—', hardware:'—', soc:'—', connected:false, gameInstalled:false };
+
+          if (bridge) {
+            try { Object.assign(s, JSON.parse(bridge.load() || '{}')); } catch (e) {}
+            try { Object.assign(dev, JSON.parse(bridge.device() || '{}')); } catch (e) {}
+          }
+
+          const $ = q => document.querySelector(q);
+
+          function syncRange(r){
+            const p = (r.value - r.min) / (r.max - r.min) * 100;
+            r.style.setProperty('--p', p + '%');
+            const out = r.dataset.out && $(r.dataset.out);
+            if (out) out.textContent = r.value + (r.dataset.unit || '');
+          }
+
+          function apply(){
+            document.querySelectorAll('[data-k]').forEach(el => {
+              const v = s[el.dataset.k];
+              if (el.type === 'checkbox') el.checked = !!v;
+              else el.value = v;
+            });
+            document.querySelectorAll('.range').forEach(syncRange);
+            document.querySelectorAll('.seg[data-seg]').forEach(seg => {
+              const key = seg.dataset.seg;
+              const btns = [...seg.querySelectorAll('button')];
+              let idx = btns.findIndex(b => b.dataset.v === s[key]);
+              if (idx < 0) idx = 0;
+              btns.forEach((b, i) => b.classList.toggle('on', i === idx));
+              seg.style.setProperty('--i', idx);
+            });
+            document.body.classList.toggle('off', !s.enabled);
+            const t = TARGETS[s.target] || TARGETS.SM8750;
+            $('#tName').innerHTML = t.name + ' <small>' + t.socModel + '</small>';
+            $('#tSoc').textContent = t.socModel;
+            $('#dSoc').textContent = dev.soc || dev.hardware || '—';
+            $('#dModel').textContent = dev.model || '—';
+            $('#dAndroid').textContent = dev.android || '—';
+            $('#dHw').textContent = dev.hardware || '—';
+            $('#dSoc2').textContent = dev.soc || '—';
+            $('#dGame').textContent = dev.gameInstalled ? '已检测到' : '未检测到';
+            $('#conn').innerHTML = '<i></i>' + (dev.connected ? '已连接框架' : '本地模式');
+          }
+
+          let timer, tagTimer;
+          function save(){
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+              if (bridge) { bridge.save(JSON.stringify(s)); tag('已保存'); }
+              else tag('预览模式');
+            }, 300);
+          }
+          function tag(msg){
+            const el = $('#toast');
+            el.textContent = msg;
+            el.classList.add('show');
+            clearTimeout(tagTimer);
+            tagTimer = setTimeout(() => el.classList.remove('show'), 1400);
+          }
+
+          document.addEventListener('change', e => {
+            const el = e.target.closest('[data-k]');
+            if (!el) return;
+            s[el.dataset.k] = el.type === 'checkbox' ? el.checked : Number(el.value);
+            apply(); save();
+          });
+
+          document.querySelectorAll('.seg[data-seg]').forEach(seg => {
+            seg.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+              const k = seg.dataset.seg;
+              if (k === 'target') {
+                Object.assign(s, TARGETS[b.dataset.v]);
+                s.target = b.dataset.v;
+              } else {
+                s[k] = b.dataset.v;
+              }
+              apply(); save();
+            }));
+          });
+
+          document.querySelectorAll('.range').forEach(r =>
+            r.addEventListener('input', () => syncRange(r)));
+
+          const root = document.documentElement;
+          root.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+          $('#themeBtn').addEventListener('click', () => {
+            root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+          });
+
+          const pill = document.querySelector('.dock-pill');
+          const navBtns = [...document.querySelectorAll('.dock button')];
+          const tabs = [...document.querySelectorAll('.tab')];
+          navBtns.forEach((b, i) => b.addEventListener('click', () => {
+            pill.style.setProperty('--i', i);
+            navBtns.forEach(x => x.classList.toggle('on', x === b));
+            tabs.forEach(t => { t.hidden = t.dataset.tab !== b.dataset.go; });
+          }));
+
+          document.querySelectorAll('.glass').forEach(el => {
+            el.addEventListener('pointermove', e => {
+              const r = el.getBoundingClientRect();
+              el.style.setProperty('--mx', ((e.clientX - r.left) / r.width * 100).toFixed(1) + '%');
+              el.style.setProperty('--my', ((e.clientY - r.top) / r.height * 100).toFixed(1) + '%');
+              el.style.setProperty('--glow', 1);
+            });
+            el.addEventListener('pointerleave', () => el.style.setProperty('--glow', 0));
+          });
+
+          apply();
+          </script>
+          </body>
+          </html>
+          EOF
+
+          cat > .github/workflows/build.yml <<'EOF'
+          name: build
+          on:
+            push:
+            workflow_dispatch:
+
+          jobs:
+            apk:
+              runs-on: ubuntu-latest
+              steps:
+                - uses: actions/checkout@v4
+                - uses: actions/setup-java@v4
+                  with:
+                    distribution: temurin
+                    java-version: '17'
+                - uses: gradle/actions/setup-gradle@v4
+                  with:
+                    gradle-version: '8.9'
+                - run: gradle :app:assembleRelease --no-daemon
+                - uses: actions/upload-artifact@v4
+                  with:
+                    name: Lumen-apk
+                    path: app/build/outputs/apk/release/*.apk
+          EOF
+
+          cat > README.md <<'EOF'
+          # Lumen · 柔光画质助手
+
+          堡垒之夜移动端画质助手 · LSPosed 模块（libxposed API 101）
+
+          作者：nanaxida100270-cyber
+          仓库：https://github.com/nanaxida100270-cyber/Lumen
+
+          ## 功能
+          - 设备伪装：Build 字段 / 系统属性 / 设备信息表 → SM8750（可切换 SM8650、MT6991）
+          - 高刷回报：Display.getRefreshRate 返回不低于 120Hz
+          - 内存上报：MemoryInfo.totalMem → 16GB
+          - 柔光玻璃控制台：WebView 前端 + libxposed 远程配置
+
+          ## 使用
+          1. 下载 Actions 里的 Lumen-apk 安装
+          2. LSPosed 启用 Lumen，作用域勾选 Fortnite Mobile
+          3. 打开 Lumen 调整开关，重启游戏进程
+
+          ## 更新
+          - 1.0.0 首个版本：重写 Hook 逻辑，加入配置通道与柔光玻璃界面
+
+          ## 免责声明
+          本项目仅用于技术研究与学习，只修改游戏读取到的设备信息，不包含任何作弊功能。使用产生的一切风险由用户自行承担，请遵守 Epic 用户协议。
+
+          ## License
+          见 LICENSE
+          EOF
+
+          cat > LICENSE <<'EOF'
+          MIT License
+
+          Copyright (c) 2026 nanaxida100270-cyber
+
+          Permission is hereby granted, free of charge, to any person obtaining a copy
+          of this software and associated documentation files (the "Software"), to deal
+          in the Software without restriction, including without limitation the rights
+          to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+          copies of the Software, and to permit persons to whom the Software is
+          furnished to do so, subject to the following conditions:
+
+          The above copyright notice and this permission notice shall be included in all
+          copies or substantial portions of the Software.
+
+          THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+          IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+          FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+          AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+          LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+          OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+          SOFTWARE.
+
+          ---
+          Inspired by miaoxiaocheng/FortniteMobileTloos (MIT + Non-Commercial Addendum).
+          EOF
+
+      - name: Commit and push
+        run: |
+          git config user.name "nanaxida100270-cyber"
+          git config user.email "nanaxida100270-cyber@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "nothing to commit"; else git commit -m "feat: seed Lumen v1.0.0"; git push; fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build release APK
+        run: gradle :app:assembleRelease --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lumen-apk
+          path: app/build/outputs/apk/release/*.apk
